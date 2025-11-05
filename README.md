@@ -328,9 +328,4 @@ Design and implement a scalable backend service that ingests streamed trade orde
 
     ----
 
-    If you want, I can also:
-    - Add a Postman collection file to `/demo` containing the example requests.  
-    - Produce a `demo/run_demo.sh` that runs the core curl scenarios and collects `summary.json`.  
-    - Generate a short slide deck PDF extracted from the design doc lines above.
 
-    Questions or next steps? Open an issue or ask here and I’ll help wire it up.
