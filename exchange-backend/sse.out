@@ -1,0 +1,6 @@
+data: {"event":"handshake","message":"Connected to stream"}
+
+data: {"order_id":"09fa0fed-e54b-435c-abef-ecf8ae239ca3","client_id":"sse-demo","instrument":"BTC-USD","side":"sell","type":"limit","price":70040,"quantity":0.01,"filled_quantity":0,"status":"open","created_at":"2025-11-05T14:39:09.132969629Z","updated_at":"2025-11-05T14:39:09.132969629Z"}
+
+data: {"timestamp":"2025-11-05T14:39:09.14204542Z","bids":[{"price":69950.56,"quantity":2.1099999999999994,"count":1},{"price":69948.34,"quantity":1,"count":1},{"price":69947.92,"quantity":3,"count":1},{"price":69946,"quantity":2,"count":1},{"price":69945.94,"quantity":2,"count":1},{"price":69945.89,"quantity":5,"count":1},{"price":69945.54,"quantity":4,"count":1},{"price":69945.47,"quantity":1,"count":1},{"price":69945.45,"quantity":3,"count":1},{"price":69945.1,"quantity":5,"count":1}],"asks":[{"price":69986.78,"quantity":3.08,"count":1},{"price":70010,"quantity":0.01,"count":1},{"price":70017.97,"quantity":2,"count":1},{"price":70020,"quantity":0.01,"count":1},{"price":70022.42,"quantity":1,"count":1},{"price":70027.99,"quantity":3,"count":1},{"price":70029.66,"quantity":4,"count":1},{"price":70030,"quantity":0.01,"count":1},{"price":70032.08,"quantity":5,"count":1},{"price":70032.63,"quantity":3,"count":1}]}
+

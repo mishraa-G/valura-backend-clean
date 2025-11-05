@@ -48,170 +48,289 @@ Design and implement a scalable backend service that ingests streamed trade orde
     * Must handle concurrent order submissions without double allocation or lost updates.
     * Demonstrate how the engine avoids race conditions (locks, optimistic concurrency, single-threaded matching loop, etc.).
 * **Public read APIs**
-    * `GET /orderbook` — returns top N bids & asks with totals and cumulative depth.
-    * `GET /trades?limit=50` — most recent N trades.
-    * `GET /orders/{order_id}` — order state.
-* **Client events**
-    * WebSocket or Server-Sent Events (SSE) broadcasting:
-        * Orderbook deltas, new trades, and order state changes.
-* **Admin/operational endpoints**
-    * Health check: `/healthz`.
-    * Metrics endpoint: `/metrics` (Prometheus).
-    * Ability to request an on-demand order-book snapshot persisted to DB.
-* **Idempotency & resilience**
-    * API must support idempotent order submission (idempotency key).
-    * Proper handling and logging of transient DB/network errors with retry/backoff where appropriate.
+    # Exchange Backend — Demo & Guide
 
----
+    This repository contains a compact exchange backend implemented in Go. It demonstrates a pragmatic design for a single-instrument matching engine, persistence, realtime streaming, idempotency, observability, and a small load-test harness.
 
-### 4. Detailed functional requirements & constraints
+    This README explains how to build and run the service locally, run unit and load tests, summarizes the design and trade-offs, provides curl examples for all major endpoints, and includes a short load-test report and scaling notes for production.
 
-**4.1 Order model**
-Each order must include:
-* `order_id` (client-provided or server-generated UUID)
-* `client_id`
-* `instrument` (e.g., `BTC-USD`)
-* `side` (buy | sell)
-* `type` (limit | market)
-* `price` (for limit orders)
-* `quantity`
-* `filled_quantity`
-* `status` (open, partially_filled, filled, cancelled, rejected)
-* `created_at`, `updated_at`
+    Contents
+    - How to build & run (local / docker-compose)
+    - Tests & load tests
+    - Design doc (architecture, concurrency model, recovery, trade-offs)
+    - API examples (curl)
+    - Short load-test report (results & interpretation)
+    - How to scale to multi-node / multi-instrument
 
-**4.2 Matching rules**
-* **Price-time priority**
-    * Bids sorted by price desc, earliest timestamp first.
-    * Asks sorted by price asc, earliest timestamp first.
-* **Market orders**
-    * Match until quantity filled or book exhausted; produce partial fills and `remaining_quantity`.
-* **Zero-quantity level removal**
-    * When a price level reaches zero, remove it from the in-memory book and persist change.
-* **Trade record**
-    * For each match produce a trade with `trade_id`, `buy_order_id`, `sell_order_id`, `price`, `quantity`, `timestamp`.
+    ----
 
-**4.3 Persistence & recovery**
-* On restart, the system must be able to:
-    * Rebuild or reload the last persisted order-book snapshot + unapplied events to reach current state, OR
-    * Reconstruct state by replaying persisted open orders and unfilled quantities.
-* Candidate must document recovery approach and trade-offs.
+    How to build & run locally (Docker Compose)
 
-**4.4 Performance targets (soft but measurable)**
-* Single-node implementation must handle 2,000 orders/sec sustained with sub-100ms median latency for order acceptance under that load (approximate targets — candidates must measure and report).
-* Provide a simple load-test harness and results demonstrating the system under stress.
+    Prerequisites
+    - Docker & Docker Compose
+    - Go (for running tests or building locally)
+    - Optional: k6 for load tests (we provide a Docker fallback)
 
-**4.5 Consistency**
-* Ensure no double fills and accurate `filled_quantity` even under concurrent requests.
-* If using a DB transaction, demonstrate proper isolation level and reasoning.
+    Start the stack (Postgres, Redis, service)
 
-**4.6 Security & validation**
-* Validate order parameters (positive quantities, price precision).
-* Soften risks: no auth required for this assignment but input validation and basic rate limiting are required.
-
----
-
-### 5. Non-functional requirements
-
-**5.1 Code quality**
-* Clear module boundaries; separation between API layer, matching engine, persistence adapter, and broadcast/stream layer.
-* Tests: unit tests for matching logic + integration tests for API flows.
-
-**5.2 Observability & diagnostics**
-* `/metrics` exposes counters/histograms:
-    * `orders_received_total`, `orders_matched_total`, `orders_rejected_total`
-    * `order_latency_seconds` histogram
-    * `current_orderbook_depth`
-* Log important events: order submitted, order matched (trade details), order cancelled, errors.
-
-**5.3 Reliability**
-* Demonstrate how system handles:
-    * Database disconnect and reconnection
-    * Crashed matching worker + restart (state recovery)
-    * Duplicate order submissions (idempotency)
-
-**5.4 Deployment**
-* Provide a `Dockerfile` and a `docker-compose.yml` to run the service with Postgres (and Redis/Kafka if used).
-
----
-
-### 6. Data & test fixtures (must include)
-
-* Provide a script `fixtures/gen_orders.py|js` that generates:
-    * 100k realistic limit orders across a price band
-    * A burst of market orders to test matching
-* Provide a `load-test/` folder with a script (k6 or simple Node script) to submit orders concurrently and record latency.
-
----
-
-### 7. Deliverables (exact)
-
-* Git repo (private) with source code, tests, and instructions.
-* `README.md` containing:
-    * How to build and run locally (docker compose).
-    * How to run tests and load tests.
-    * Design doc (1–2 pages) describing architecture, concurrency model, recovery strategy, and tradeoffs.
-    * Postman collection or curl examples for all major endpoints.
-    * Short report (1 page) with load-test results and how the candidate would scale to multi-node / multi-instrument in production.
-* Optional: small demo video (2–5 minutes) showing the system under load and key APIs.
-
----
-
-### 8. Evaluation rubric (recommended weights)
-
-* **Correctness (25%)** — Matching rules, persistence correctness, no double fills, idempotency.
-* **Concurrency & Robustness (20%)** — Correct handling of concurrent submissions, recovery from failures.
-* **Performance (15%)** — Load-test evidence and latency numbers.
-* **Code Quality & Tests (15%)** — Clean code, modularity, unit/integration tests.
-* **API Design & Documentation (10%)** — Usability of APIs, completeness of README and examples.
-* **Observability & Operational Readiness (10%)** — Metrics, health checks, logs.
-* **Bonus (5%)** — Extra features (multi-instrument, snapshots, client auth, persistence using WAL/Event-sourcing).
-
----
-
-### 9. Bonus / Extra-credit tasks (optional)
-
-* Multi-instrument support with partitioned matching workers.
-* Event-sourcing: persist only events (orders/commands) and derive state by replay.
-* Implement a simple settlement service that net positions per `client_id` at end of day.
-* Implement role-based API keys and rate-limiting per client.
-* Add an analytics endpoint that returns VWAP, 1-min/5-min trade aggregates.
-
----
-
-### 10. Example API specification (minimal — include in README)
-
-* **`POST /orders`**
-    * Body:
-    ```json
-    {
-      "idempotency_key": "abc-123",
-      "order_id": "order-1",       // optional
-      "client_id": "client-A",
-      "instrument": "BTC-USD",
-      "side": "buy",
-      "type": "limit",
-      "price": 70150.5,
-      "quantity": 0.25
-    }
+    ```bash
+    cd /path/to/exchange-backend
+    docker-compose down --remove-orphans
+    docker-compose up --build -d
+    docker-compose ps
+    curl -s http://localhost:8080/healthz && echo
     ```
 
-* **`POST /orders/{order_id}/cancel`**
-    * Cancels the order and returns final state.
+    The service listens on port 8080 by default. `docker-compose` brings up Postgres and Redis which the service depends on.
 
-* **`GET /orderbook?instrument=BTC-USD&levels=20`**
-    * Returns top N bids and asks with cumulative totals.
+    Copy-paste quickstart (exact commands)
 
-* **`GET /trades?limit=50`**
+    If you want a one-shot, copy/paste sequence that anyone can run on macOS (zsh). These commands use the credentials and service names defined in `docker-compose.yml` included in this repository (Postgres user: `user`, password: `password`, DB: `exchange_db`).
 
-* **`WS /stream`**
-    * Client subscribes to `orderbook_deltas`, `trades`, `orders`.
+    ```bash
+    # from repo root
+    cd /path/to/valura-backend-assignment-mishraa-G/exchange-backend
 
----
+    # stop any previous run and start everything
+    docker-compose down --remove-orphans
+    docker-compose up --build -d
 
-### 11. Suggested hidden test cases / scoring tests (for your internal use)
+    # wait for the HTTP service to become healthy (poll health endpoint)
+    for i in {1..30}; do
+      if curl -fsS http://localhost:8080/healthz >/dev/null 2>&1; then
+        echo "exchange-service is healthy"
+        break
+      fi
+      echo "waiting for exchange-service... ($i)"
+      sleep 1
+    done
 
-* Submit concurrent limit orders at the same price from 1,000 clients and verify total quantity and no overlaps.
-* Submit market orders that exhaust parts of the book and verify correct partial fills and remaining orders.
-* Simulate DB outage: bring down DB for 10s and verify how service behaves & recovers.
-* Duplicate `POST` with same idempotency key — service returns same result and does not match twice.
-* Load test to target 2k orders/sec sustained for 1 minute and record latency percentiles.
+    # inspect running containers
+    docker-compose ps
+
+    # quick sanity test: place a demo order
+    curl -i -X POST http://localhost:8080/orders \
+      -H "Content-Type: application/json" \
+      -d '{"client_id":"demo-client","instrument":"BTC-USD","side":"buy","type":"limit","price":50000,"quantity":0.01}'
+
+    # tail logs
+    docker-compose logs -f --tail=200 exchange-service
+    ```
+
+    Notes:
+    - Postgres credentials (from `docker-compose.yml`):
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=exchange_db
+    - Service ports:
+      - Postgres -> localhost:5432
+      - Redis    -> localhost:6379
+      - Exchange -> localhost:8080
+
+
+    Run the service locally (no Docker)
+
+    ```bash
+    # build
+    go build -o bin/exchange-service ./
+    # run
+    ./bin/exchange-service
+    # or for development
+    go run ./main.go
+    ```
+
+    Endpoints (default host: http://localhost:8080)
+    - POST /orders — submit an order (async by default)  
+    - POST /orders?sync=true — submit and wait for matching/persistence  
+    - POST /orders/{order_id}/cancel — cancel an order  
+    - GET /orderbook — get top N levels of the orderbook  
+    - GET /trades — recent trades  
+    - GET /orders/{orderID} — get order state  
+    - GET /stream — Server-Sent Events (SSE) stream of trades and orderbook snapshots  
+    - GET /metrics — Prometheus metrics
+
+    ----
+
+    How to run tests & load tests
+
+    Unit tests (Go)
+
+    ```bash
+    cd /path/to/exchange-backend
+    go test ./...            # runs unit tests
+    go test ./engine -v      # run engine tests only
+    ```
+
+    Load tests (k6)
+
+    We include `load-test/k6_test.js` and a helper script `load-test/run_and_export.sh` which will run k6 locally (if installed) or via Docker and export `summary.json`.
+
+    ```bash
+    cd load-test
+    chmod +x run_and_export.sh
+    ./run_and_export.sh --vus 50 --duration 30s --script k6_test.js
+    # after run, view the parsed summary
+    python3 print_k6_summary.py summary.json
+    ```
+
+    The helper prints a short, human-readable summary. Full sample output (binary JSON) is saved to `load-test/summary.json` when you run the helper.
+
+    ----
+
+    Design doc (1–2 pages)
+
+    Architecture summary
+
+    - API layer (Chi router): receives HTTP requests, performs validation and idempotency checks (Redis), and enqueues commands onto a buffered channel consumed by the engine.
+    - Matching engine: single-threaded goroutine that consumes commands sequentially and executes price-time priority matching in memory. This avoids locking complexity and gives deterministic behavior.
+    - Persistence worker: the engine hands durable writes (orders/trades) to a background persistence worker via a buffered channel. The worker batches and commits transactions to Postgres with retry/backoff.
+    - Streaming: the engine writes events (trades, order updates, snapshots) to a Stream channel. The API forwards those events to SSE clients using a non-blocking, hardened broadcaster (heartbeats, safe sends).
+    - Redis: used for idempotency key claims and optional caching of snapshots.
+
+    Concurrency model
+
+    - Single goroutine matching loop: enforces sequential command processing and correctness for price-time priority without locks.
+    - Buffered command channel: allows the API to accept bursts of orders without blocking immediately; the engine processes them at core speed.
+    - Persistence pipeline: asynchronous hand-off to avoid blocking matching on DB latency; the background worker performs batched DB commits.
+    - SSE forwarding: non-blocking sends with bounded per-client buffers and drop-on-slow-client policy to protect the engine.
+
+    Recovery strategy
+
+    - On startup the engine reconstructs the in-memory book by loading open/partially-filled orders from Postgres (replay in chronological order) and repopulating the book.
+    - Snapshots: the engine can persist orderbook snapshots to Postgres and cache them in Redis for faster recovery (simple admin endpoint used).
+
+    Trade-offs and rationale
+
+    - Simplicity vs. parallelism: a single-threaded engine is simpler and correct by design but limits horizontal scaling for a single instrument. For a single-instrument demo this yields clarity and avoids concurrency race classes.
+    - Durability vs. throughput: asynchronous persistence increases throughput but means in-flight events may be lost if the process crashes before the persistence worker writes them. Production systems should add durable handoff (e.g., Redis streams, Kafka, or local write-ahead files) to avoid data loss.
+    - Backpressure: the API returns 429 + Retry-After when the engine's command buffer is full to protect the system. Metrics are exposed to tune capacity.
+
+    ----
+
+    API curl examples
+
+    Place an async limit buy order (returns 202 Accepted):
+
+    ```bash
+    curl -i -X POST http://localhost:8080/orders \
+      -H "Content-Type: application/json" \
+      -d '{"client_id":"demo-client","instrument":"BTC-USD","side":"buy","type":"limit","price":50000,"quantity":0.01}'
+    ```
+
+    Place a synchronous order (waits for matching/persistence):
+
+    ```bash
+    curl -i -X POST "http://localhost:8080/orders?sync=true" \
+      -H "Content-Type: application/json" \
+      -d '{"client_id":"demo-seller","instrument":"BTC-USD","side":"sell","type":"limit","price":50000,"quantity":0.01}'
+    ```
+
+    Idempotency example (send same Idempotency-Key twice):
+
+    ```bash
+    IDEMP="demo-key-$(date +%s)"
+    curl -i -X POST http://localhost:8080/orders \
+      -H "Content-Type: application/json" \
+      -H "Idempotency-Key: $IDEMP" \
+      -d '{"client_id":"A","instrument":"BTC-USD","side":"buy","type":"limit","price":50010,"quantity":0.001}'
+
+    # repeat same request with same key -> 409 Conflict
+    curl -i -X POST http://localhost:8080/orders \
+      -H "Content-Type: application/json" \
+      -H "Idempotency-Key: $IDEMP" \
+      -d '{"client_id":"A","instrument":"BTC-USD","side":"buy","type":"limit","price":50010,"quantity":0.001}'
+    ```
+
+    Cancel an order:
+
+    ```bash
+    curl -i -X POST http://localhost:8080/orders/<ORDER_ID>/cancel
+    ```
+
+    Fetch orderbook top levels:
+
+    ```bash
+    curl -s http://localhost:8080/orderbook | jq .
+    ```
+
+    Subscribe to SSE stream (example: use the resilient client included):
+
+    ```bash
+    python3 load-test/sse_client.py --url http://localhost:8080/stream
+    ```
+
+    Metrics (Prometheus):
+
+    ```bash
+    curl -s http://localhost:8080/metrics | egrep 'exchange_engine_command_queue_depth|exchange_enqueue_rejects_total|exchange_orders_received_total|exchange_sse_clients_connected'
+    ```
+
+    ----
+
+    Short load-test report (one page)
+
+    Location of raw data: `load-test/summary.json` (created by `load-test/run_and_export.sh`). Use `load-test/print_k6_summary.py` to pretty-print the summary.
+
+    Test configuration used for baseline results (example):
+    - Script: `load-test/k6_test.js` (sends order submissions)  
+    - VUs: 50  
+    - Duration: 30s  
+
+    Key results (sample run)
+    - Total requests: 121,315  
+    - Achieved rate: ~4,043 req/s  
+    - Average request latency (http_req_duration): ~1.98 ms  
+    - p95 latency: ~4.4 ms  
+    - Checks (response validity): all checks passed in the run (every response included order_id and returned 201/202)  
+
+    Interpretation
+
+    - The engine and API sustained a multi-thousand requests-per-second burst for a short duration using a single process and Postgres. The p95 latency remained low (single-digit milliseconds), demonstrating the advantage of keeping matching logic in-memory and offloading persistence.
+    - Under sustained heavy load, enqueue rejections (429) can occur — this is intentional backpressure. Use the `exchange_enqueue_rejects_total` and `exchange_engine_command_queue_depth` Prometheus metrics to observe and tune buffer sizes.
+
+    Notes about failures and reliability
+
+    - The current persistence path is asynchronous: while it increases throughput it introduces a small window where accepted orders reside only in memory or the persistence queue and could be lost if the process crashes before the persistence worker flushes them. For production, add a durable handoff (Redis stream, Kafka, or local write-ahead file) so pending events survive process restarts.
+
+    ----
+
+    How to scale this design to multi-node / multi-instrument in production (short blueprint)
+
+    1) Shard by instrument (recommended)
+    - Run one matching engine per instrument or per instrument partition. This keeps the single-threaded simplicity and correctness while allowing horizontal scaling across instruments.
+    - Use a routing layer (API gateway or coordinator) that routes orders for a given instrument to the responsible engine instance.
+
+    2) Durable handoff & persistence
+    - Instead of in-memory handoff, push persistence events to a durable stream (Kafka, Redis Streams, or a replicated queue). Persistence workers consume the stream and commit to Postgres (or a distributed DB) in order.
+
+    3) Multi-node state & snapshots
+    - Periodic snapshots of the in-memory orderbook should be saved and replicated; complement with replay of events from the durable stream to reconstruct state after failover.
+
+    4) High-availability & leader election
+    - For an instrument group, run an active-standby pair with leader election (e.g., via etcd/consul or a coordination topic in Kafka). The standby replays the durable stream to remain warm.
+
+    5) Monitoring & autoscaling
+    - Use Prometheus metrics (engine queue depth, enqueue rejects, p95/p99 latencies) to drive autoscaling of frontends and to trigger alerts when backpressure increases.
+
+    6) Multi-tenant DB & partitioning
+    - Partition trades and orders by instrument, date, or shard key. Consider using a time-series/analytical store (ClickHouse) for historical queries and a transactional store (Postgres) for durability.
+
+    ----
+
+    Where to find things in this repo
+    - API: `api/handlers.go`  
+    - Matching engine: `engine/engine.go` and tests `engine/engine_test.go`  
+    - Persistence: `persistence/postgres.go`, `persistence/redis.go`  
+    - Metrics: `metrics/metrics.go`  
+    - Load test: `load-test/k6_test.js`, `load-test/run_and_export.sh`, `load-test/print_k6_summary.py`  
+    - Resilient SSE client: `load-test/sse_client.py`  
+    - Demo script: `demo/DEMO_SCRIPT_UPDATED.md`
+
+    ----
+
+    If you want, I can also:
+    - Add a Postman collection file to `/demo` containing the example requests.  
+    - Produce a `demo/run_demo.sh` that runs the core curl scenarios and collects `summary.json`.  
+    - Generate a short slide deck PDF extracted from the design doc lines above.
+
+    Questions or next steps? Open an issue or ask here and I’ll help wire it up.

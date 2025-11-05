@@ -1,0 +1,46 @@
+# --- 1. Place a Limit Order (BUY) ---
+# Idempotency-Key header is included for resilience against duplicate submissions.
+curl -X POST http://localhost:8080/orders \
+-H "Content-Type: application/json" \
+-H "Idempotency-Key: limit-buy-12345" \
+-d '{
+  "client_id": "client-A",
+  "instrument": "BTC-USD",
+  "side": "buy",
+  "type": "limit",
+  "price": 69000.5,
+  "quantity": 0.5
+}'
+
+# --- 2. Place a Market Order (SELL) ---
+# Market orders match immediately and do not require a price.
+curl -X POST http://localhost:8080/orders \
+-H "Content-Type: application/json" \
+-H "Idempotency-Key: market-sell-98765" \
+-d '{
+  "client_id": "client-B",
+  "instrument": "BTC-USD",
+  "side": "sell",
+  "type": "market",
+  "quantity": 0.1
+}'
+
+# --- 3. Check Order State (Requires a valid order_id) ---
+# Assume the OrderID from the first request was 'a-b-c-d'
+curl -X GET http://localhost:8080/orders/a-b-c-d
+
+# --- 4. Cancel an Order (Requires a valid order_id) ---
+curl -X POST http://localhost:8080/orders/a-b-c-d/cancel
+
+# --- 5. Get Top 5 Order Book Levels ---
+curl -X GET "http://localhost:8080/orderbook?levels=5"
+
+# --- 6. Get Most Recent 25 Trades ---
+curl -X GET "http://localhost:8080/trades?limit=25"
+
+# --- 7. Check Health and Metrics ---
+curl -X GET http://localhost:8080/healthz
+curl -X GET http://localhost:8080/metrics
+
+# --- 8. Trigger Admin Snapshot (Admin/Operational Endpoint) ---
+curl -X POST http://localhost:8080/admin/snapshot
